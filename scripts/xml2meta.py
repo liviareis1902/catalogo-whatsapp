@@ -23,19 +23,40 @@ for im in root.iter('imovel'):
     title = f"{title} | {ref}"[:150]
     d = html.unescape(g(im,'descritivo'))
     d = re.sub(r'<br\s*/?>', '\n', d, flags=re.I); d = re.sub(r'<[^>]+>', ' ', d)
-    d = re.sub(r'[ \t]+', ' ', d); d = '\n'.join(l.strip() for l in d.split('\n') if l.strip())
-    info = [f"Ref: {ref}"]
-    for lab, t in [('Área útil','area_util'),('Área total','area_total')]:
-        v=g(im,t)
-        if v and v!='0': info.append(f"{lab}: {v} m²")
-    for lab,t in [('Quartos','quartos'),('Suítes','suites'),('Banheiros','banheiro'),('Vagas','garagem')]:
-        v=g(im,t)
-        if v and v!='0': info.append(f"{lab}: {v}")
+    d = re.sub(r'#\w+', '', d)                       # remove hashtags
+    d = re.sub(r'(\d,\d{2})\s*ms\b', r'\1/mês', d)   # "3.612,00ms" -> "/mês"
+    d = re.sub(r'([a-zà-ÿ!.])([A-ZÀ-Ý][a-zà-ÿ])', r'\1\n\2', d)   # texto colado: "térreo!Com" -> quebra
+    d = re.sub(r'[ \t]+', ' ', d)
+    out_lines, blank = [], False
+    for l in d.split('\n'):
+        l = l.strip()
+        if not l:
+            blank = True; continue
+        if re.match(r'- [^:]{3,60}:', l):
+            l = '• ' + l[2:].rstrip(' ,')
+            l = re.sub(r'\s*,\s*', ', ', l)
+        both_bul = out_lines and l.startswith('• ') and out_lines[-1].startswith('• ')
+        if out_lines and not both_bul and (blank or (l.startswith('• ') != out_lines[-1].startswith('• '))) and out_lines[-1] != '':
+            out_lines.append('')
+        out_lines.append(l); blank = False
+    d = '\n'.join(out_lines).strip()
+    def brl(v): return ('R$ ' + f"{v:,.2f}").replace(',','X').replace('.',',').replace('X','.')
+    head = [f"Código: {ref}"]
+    loc = ', '.join(x for x in [bairro, cidade] if x)
+    if loc: head.append(f"Local: {loc}")
+    head.append(('Aluguel: ' + brl(price) + '/mês') if trans=='L' else ('Valor: ' + brl(price)))
+    a = g(im,'area_util'); a = a if a and a!='0' else g(im,'area_total')
+    feats = []
+    if a and a!='0': feats.append(f"{a} m²")
+    q, su, b, v = g(im,'quartos'), g(im,'suites'), g(im,'banheiro'), g(im,'garagem')
+    if q and q!='0': feats.append(f"{q} quarto{'s' if q!='1' else ''}" + (f" ({su} suíte{'s' if su!='1' else ''})" if su and su!='0' else ''))
+    if b and b!='0': feats.append(f"{b} banheiro{'s' if b!='1' else ''}")
+    if v and v!='0': feats.append(f"{v} vaga{'s' if v!='1' else ''}")
+    if feats: head.append(' | '.join(feats))
     c=num(g(im,'valor_condominio')); i=num(g(im,'valor_iptu'))
-    if c>0: info.append(f"Condomínio: R$ {c:,.2f}".replace(',','X').replace('.',',').replace('X','.'))
-    if i>0: info.append(f"IPTU: R$ {i:,.2f}".replace(',','X').replace('.',',').replace('X','.'))
-    if trans=='L': info.append("Valor mensal de locação")
-    desc = (' | '.join(info) + '\n\n' + d)[:5000]
+    if c>0: head.append(f"Condomínio: {brl(c)}")
+    if i>0: head.append(f"IPTU: {brl(i)}")
+    desc = ('\n'.join(head) + '\n\n' + d)[:5000]
     link = g(im,'link_cliente').replace('http://','https://',1)
     rid = ref if ref not in seen else f"{ref}-{trans}"; seen.add(rid)
     rows.append({'id':rid,'title':title,'description':desc,'availability':'in stock',
